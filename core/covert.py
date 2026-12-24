@@ -313,27 +313,70 @@ class JsonConvert(object):
             # 有序列表都设置为 1，有些 MD 编辑自动转为有序列表
             return "1. {text}".format(text=text)
 
+    def _get_runs_text(self, runs) -> str:
+        """拼接单个文本节点的全部 run（7 列表），保留粗体/斜体属性"""
+        text = ""
+        for run in runs or []:
+            raw = run.get("8")
+            if raw is None:
+                continue
+            text_attrs = run.get("9")
+            if raw and text_attrs:
+                raw = self._convert_text_attribute(raw, text_attrs)
+            text += raw
+        return text
+
+    def _get_inline_text(self, content) -> str:
+        """递归提取行内节点文本，兼容 7 文本 run 与 5 嵌套子节点"""
+        if not isinstance(content, dict):
+            return ""
+        text = self._get_runs_text(content.get("7"))
+        for child in content.get("5") or []:
+            text += self._get_inline_text(child)
+        return text
+
+    def _get_table_cell_text(self, cell) -> str:
+        """
+        提取表格单元格文本：
+        1. 遍历单元格内所有段落块；
+        2. 每个段落递归拼接全部行内 run（保留加粗/斜体）；
+        3. 空段落代表换行，转为 <br>；非空段落直接相连，避免在样式切换处插入多余换行。
+        """
+        if not isinstance(cell, dict):
+            return " "
+        parts = []
+        for paragraph in cell.get("5") or []:
+            paragraph_text = ""
+            for inline_content in paragraph.get("5") or []:
+                paragraph_text += self._get_inline_text(inline_content)
+            if not paragraph.get("5"):
+                paragraph_text += self._get_runs_text(paragraph.get("7"))
+            # 有道云表格中的空段落用于表示单元格内换行
+            parts.append("<br>" if paragraph_text == "" else paragraph_text)
+        text = "".join(parts)
+        # 单元格内的真实换行符也转为 <br>，避免破坏 Markdown 表格单行结构
+        text = text.replace("\r\n", "<br>").replace("\r", "<br>").replace("\n", "<br>")
+        # 转义竖线，避免被解析为列分隔符
+        text = text.replace("|", "\\|")
+        return text if text and text != "<br>" else " "
+
     def convert_t_func(self, content):
         """
         表格转换
         """
         nl = "\r\n"  # 考虑 Windows 系统，换行符设为 \r\n
-        tr_list = content["5"]
+        tr_list = content.get("5") or []
         table_lines = ""
 
         for index, tc in enumerate(tr_list):
-            table_content_list = tc["5"]
+            table_content_list = tc.get("5") or []
             table_content_len = len(table_content_list)
             if index == 1:
                 table_line = "| -- " * table_content_len + "|\n| "
             else:
                 table_line = "| "
             for table_content in table_content_list:
-                table_text_list = table_content.get("5")[0].get("5")[0].get("7")
-                if table_text_list:
-                    table_text = table_text_list[0]["8"]
-                else:
-                    table_text = " "
+                table_text = self._get_table_cell_text(table_content)
                 table_line = table_line + table_text + " | "
             table_lines = table_lines + table_line + f"{nl}"
         return table_lines

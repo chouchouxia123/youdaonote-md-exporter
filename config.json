@@ -3,5 +3,5 @@
     "ydnote_dir": "",
     "smms_secret_token": "",
     "is_relative_path": true,
-    "is_base64_image": true
+    "is_base64_image": false
 }

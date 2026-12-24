@@ -101,6 +101,7 @@ class ImagePull:
                 logging.info("base64 编码失败，回退到本地下载: {}".format(image_url))
 
             # 本地文件模式：下载图片到 images 目录
+            image_path = image_url
             try:
                 image_path = self._get_new_image_path(file_path, image_url)
             except Exception as error:
